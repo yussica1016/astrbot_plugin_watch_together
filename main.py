@@ -1,7 +1,7 @@
 """
 一起看 Watch Together —— AstrBot 同步/异步观影插件
 设计：叶枔枖  编写：叶克宝
-协议：GPL v3
+协议：保留所有权利（详见 LICENSE）
 
 功能：
   模式一（同步观影）：Web播放器 + WebSocket实时同步 + 字幕喂给LLM陪看
@@ -33,6 +33,12 @@ DB_PATH = os.path.join(DATA_DIR, "watch.db")
 
 # Web服务端口（API + WebSocket + 前端静态文件）
 WEB_PORT = int(os.environ.get("WATCH_TOGETHER_PORT", "8902"))
+# 监听地址：默认对外开放；只在本机用（或前面有反向代理）可设为 127.0.0.1
+WEB_HOST = os.environ.get("WATCH_TOGETHER_HOST", "0.0.0.0")
+# 单个上传文件大小上限（MB）
+MAX_UPLOAD_MB = int(os.environ.get("WATCH_TOGETHER_MAX_UPLOAD_MB", "2048"))
+# 允许上传的视频格式（防止被拿来托管网页、脚本等文件）
+VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".flv", ".ts", ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg"}
 
 # WebDAV 配置（可选，不填则不启用）
 WEBDAV_URL = os.environ.get("WATCH_TOGETHER_WEBDAV_URL", "")
@@ -132,7 +138,7 @@ def get_subtitles_in_range(subtitles, from_sec, to_sec):
 def start_web_server():
     """启动Web服务，提供API + WebSocket + 静态文件"""
     try:
-        from flask import Flask, jsonify, request, send_from_directory, send_file
+        from flask import Flask, jsonify, request, send_from_directory
         from flask_sock import Sock
     except ImportError:
         import subprocess
@@ -140,11 +146,11 @@ def start_web_server():
             "pip", "install", "flask", "flask-sock",
             "--break-system-packages", "-q"
         ])
-        from flask import Flask, jsonify, request, send_from_directory, send_file
+        from flask import Flask, jsonify, request, send_from_directory
         from flask_sock import Sock
 
     app = Flask(__name__, static_folder=os.path.join(PLUGIN_DIR, "web"))
-    app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024 * 1024  # 2GB 视频上传上限
+    app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024  # 视频上传上限
     sock = Sock(app)
 
     # CORS 支持（允许跨域访问API）
@@ -225,6 +231,8 @@ def start_web_server():
         f = request.files["file"]
         # 安全处理文件名，防止路径遍历
         safe_name = re.sub(r'[^\w\-.]', '_', f.filename or "video")
+        if os.path.splitext(safe_name)[1].lower() not in VIDEO_EXTS:
+            return jsonify({"error": "不支持的文件格式"}), 400
         filename = f"{int(time.time())}_{safe_name}"
         filepath = os.path.join(UPLOAD_DIR, filename)
         f.save(filepath)
@@ -364,7 +372,7 @@ def start_web_server():
             if room_id in ws_rooms and ws in ws_rooms[room_id]:
                 ws_rooms[room_id].remove(ws)
 
-    app.run(host="0.0.0.0", port=WEB_PORT, debug=False)
+    app.run(host=WEB_HOST, port=WEB_PORT, debug=False)
 
 # ============================================================
 # AstrBot 插件注册

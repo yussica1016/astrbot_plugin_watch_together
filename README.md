@@ -73,6 +73,12 @@ pip install flask flask-sock --break-system-packages
 # Web 服务端口（默认 8902）
 export WATCH_TOGETHER_PORT=8902
 
+# 监听地址（默认 0.0.0.0 对外开放；只在本机或反向代理后面用就设 127.0.0.1）
+export WATCH_TOGETHER_HOST=0.0.0.0
+
+# 单个上传文件上限（MB，默认 2048）
+export WATCH_TOGETHER_MAX_UPLOAD_MB=2048
+
 # 房间主人 QQ 号
 export WATCH_TOGETHER_OWNER_UID="你的QQ号"
 
@@ -134,7 +140,7 @@ astrbot_plugin_watch_together/
 ├── main.py          # 插件主逻辑 + API + WebSocket
 ├── metadata.yaml    # AstrBot 插件元数据
 ├── README.md
-├── LICENSE          # GPL v3
+├── LICENSE          # 保留所有权利
 ├── .gitignore
 ├── web/
 │   └── index.html   # 前端播放器页面
@@ -158,4 +164,4 @@ astrbot_plugin_watch_together/
 
 ## License
 
-GPL v3 © 2026 叶枔枖
+© 2026 叶枔枖，保留所有权利。仅限个人非商业使用，禁止商用、转载分发和发布修改版，详见 [LICENSE](LICENSE)。
