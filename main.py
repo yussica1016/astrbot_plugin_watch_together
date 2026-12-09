@@ -11,6 +11,7 @@
 """
 
 import os
+import shutil
 import re
 import json
 import sqlite3
@@ -26,7 +27,9 @@ from astrbot.api.event import filter, AstrMessageEvent
 
 # 从环境变量读取，或在此修改默认值
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(PLUGIN_DIR, "data")
+# 数据放在 AstrBot 的 data/plugin_data 下：放在插件目录里，插件一更新数据库和视频就没了
+DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(PLUGIN_DIR)), "plugin_data", "astrbot_plugin_watch_together")
+_OLD_DATA_DIR = os.path.join(PLUGIN_DIR, "data")
 UPLOAD_DIR = os.path.join(DATA_DIR, "videos")
 SUBTITLE_DIR = os.path.join(DATA_DIR, "subtitles")
 DB_PATH = os.path.join(DATA_DIR, "watch.db")
@@ -52,7 +55,22 @@ OWNER_UID = os.environ.get("WATCH_TOGETHER_OWNER_UID", "")
 # 数据库初始化
 # ============================================================
 
+def resolve_subtitle(path):
+    """只认字幕目录里的文件。旧数据里存的是旧目录的绝对路径，按文件名到新目录里找"""
+    if not path:
+        return ""
+    candidate = os.path.join(SUBTITLE_DIR, os.path.basename(path))
+    real = os.path.realpath(candidate)
+    if real.startswith(os.path.realpath(SUBTITLE_DIR) + os.sep) and os.path.exists(real):
+        return real
+    return ""
+
+
 def init_db():
+    # 旧版本的数据在插件目录里，第一次启动时整个搬过来
+    if os.path.isdir(_OLD_DATA_DIR) and not os.path.exists(DATA_DIR):
+        os.makedirs(os.path.dirname(DATA_DIR), exist_ok=True)
+        shutil.move(_OLD_DATA_DIR, DATA_DIR)
     os.makedirs(DATA_DIR, exist_ok=True)
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     os.makedirs(SUBTITLE_DIR, exist_ok=True)
@@ -67,7 +85,7 @@ def init_db():
         video_type TEXT DEFAULT 'url',
         subtitle_path TEXT,
         status TEXT DEFAULT 'waiting',
-        current_time REAL DEFAULT 0,
+        "current_time" REAL DEFAULT 0,
         is_playing INTEGER DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )''')
@@ -195,7 +213,8 @@ def start_web_server():
         title = data.get("title", "未命名")
         video_source = data.get("video_source", "")
         video_type = data.get("video_type", "url")  # url / upload / webdav
-        subtitle_path = data.get("subtitle_path", "")
+        # 只接受字幕目录里的文件，不能让别人指定服务器上的任意路径去读
+        subtitle_path = resolve_subtitle(data.get("subtitle_path", ""))
 
         conn = sqlite3.connect(DB_PATH)
         conn.execute(
@@ -210,7 +229,7 @@ def start_web_server():
     def get_room(room_id):
         conn = sqlite3.connect(DB_PATH)
         room = conn.execute(
-            "SELECT id, title, video_source, video_type, subtitle_path, status, current_time, is_playing FROM rooms WHERE id=?",
+            "SELECT id, title, video_source, video_type, subtitle_path, status, \"current_time\", is_playing FROM rooms WHERE id=?",
             (room_id,)
         ).fetchone()
         conn.close()
@@ -275,14 +294,14 @@ def start_web_server():
         """获取房间当前播放时间点前后的字幕，供LLM读取"""
         conn = sqlite3.connect(DB_PATH)
         room = conn.execute(
-            "SELECT subtitle_path, current_time FROM rooms WHERE id=?", (room_id,)
+            "SELECT subtitle_path, \"current_time\" FROM rooms WHERE id=?", (room_id,)
         ).fetchone()
         conn.close()
         if not room or not room[0]:
             return jsonify({"subtitles": "", "message": "没有字幕文件"})
 
-        subtitles = parse_srt(room[0])
-        current = room[1] or 0
+        subtitles = parse_srt(resolve_subtitle(room[0]))
+        current = float(room[1] or 0)
         # 返回当前时间点前后30秒的字幕
         text = get_subtitles_in_range(subtitles, max(0, current - 15), current + 15)
         return jsonify({"current_time": current, "subtitles": text})
@@ -352,7 +371,7 @@ def start_web_server():
                     conn = sqlite3.connect(DB_PATH)
                     try:
                         conn.execute(
-                            "UPDATE rooms SET current_time=?, is_playing=? WHERE id=?",
+                            "UPDATE rooms SET \"current_time\"=?, is_playing=? WHERE id=?",
                             (data.get("time", 0), 1 if data["type"] == "play" else 0, room_id)
                         )
                         conn.commit()
@@ -425,7 +444,7 @@ class WatchTogetherPlugin(Star):
         """查看当前正在播放的房间"""
         conn = sqlite3.connect(DB_PATH)
         rooms = conn.execute(
-            "SELECT id, title, current_time, is_playing FROM rooms WHERE status='waiting' ORDER BY created_at DESC LIMIT 5"
+            "SELECT id, title, \"current_time\", is_playing FROM rooms WHERE status='waiting' ORDER BY created_at DESC LIMIT 5"
         ).fetchall()
         conn.close()
 
@@ -446,7 +465,7 @@ class WatchTogetherPlugin(Star):
         """获取当前字幕内容（LLM可以用这个了解剧情进展）"""
         conn = sqlite3.connect(DB_PATH)
         room = conn.execute(
-            "SELECT id, title, subtitle_path, current_time FROM rooms ORDER BY created_at DESC LIMIT 1"
+            "SELECT id, title, subtitle_path, \"current_time\" FROM rooms ORDER BY created_at DESC LIMIT 1"
         ).fetchone()
         conn.close()
 
@@ -455,7 +474,9 @@ class WatchTogetherPlugin(Star):
             return
 
         room_id, title, sub_path, cur_time = room
-        if not sub_path or not os.path.exists(sub_path):
+        sub_path = resolve_subtitle(sub_path)
+        cur_time = float(cur_time or 0)
+        if not sub_path:
             yield event.plain_result(f"正在看《{title}》，但没有字幕文件，我看不到台词～")
             return
 
