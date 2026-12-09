@@ -1,7 +1,7 @@
 name: astrbot_plugin_watch_together
 display_name: 一起看 Watch Together
 desc: "AstrBot 同步/异步观影插件 · 和你的AI伴侣一起看电影。设计叶枔枖，编写叶克宝。支持本地上传、在线链接、WebDAV三种视频源。"
-version: "1.0.0"
+version: "1.0.1"
 author: "叶枔枖 & 叶克宝"
 repo: "https://github.com/yussica1016/astrbot_plugin_watch_together"
 type: common

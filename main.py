@@ -397,7 +397,7 @@ def start_web_server():
 # AstrBot 插件注册
 # ============================================================
 
-@register("watch_together", "叶枔枖 & 叶克宝", "一起看·同步/异步观影插件", "1.0.0")
+@register("watch_together", "叶枔枖 & 叶克宝", "一起看·同步/异步观影插件", "1.0.1")
 class WatchTogetherPlugin(Star):
 
     def __init__(self, context: Context):
